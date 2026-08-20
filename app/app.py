@@ -31,7 +31,9 @@ def home():
 def health():
     app.logger.info("Health check requested")
     return jsonify({
-        "status": "healthy"
+        "status": "healthy",
+        "application": APP_NAME,
+        "version": APP_VERSION
     }), 200
 
 
