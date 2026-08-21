@@ -60,3 +60,22 @@ jobs:
 
           docker stop autodeploy-test
           docker rm autodeploy-test
+
+  deploy:
+    name: Deploy to Ubuntu
+    needs: ci
+    runs-on: self-hosted
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+
+      - name: Deploy application
+        run: |
+          chmod +x deployment/deploy.sh
+          ./deployment/deploy.sh 1.0.0
+
+      - name: Verify deployment
+        run: |
+          curl --fail http://localhost:5000/health
+          curl --fail http://localhost:5000/version
