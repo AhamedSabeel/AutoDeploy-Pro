@@ -50,6 +50,39 @@ docker run -d \
 
 sleep 5
 
+# Check whether the container is still running
+if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER}$"; then
+    log "Container startup FAILED"
+    docker logs "$CONTAINER" >> "$LOG_DIR/deployment.log" 2>&1 || true
+    docker rm "$CONTAINER" > /dev/null 2>&1 || true
+
+    # Restore previous version
+    if [ -n "$CURRENT_VERSION" ] && \
+       docker image inspect "autodeploy-app:${CURRENT_VERSION}" > /dev/null 2>&1; then
+
+        log "Rolling back to version $CURRENT_VERSION"
+
+        docker run -d \
+            --name "$CONTAINER" \
+            -p "$PORT:5000" \
+            "autodeploy-app:${CURRENT_VERSION}" > /dev/null
+
+        sleep 5
+
+        if curl --fail --silent http://localhost:${PORT}/health > /dev/null; then
+            log "Rollback successful"
+        else
+            log "ERROR: Rollback health check failed"
+            exit 1
+        fi
+    else
+        log "ERROR: Previous stable version unavailable"
+        exit 1
+    fi
+
+    exit 1
+fi
+
 # Health check
 log "Running health check"
 
