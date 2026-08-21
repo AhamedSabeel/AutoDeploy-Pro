@@ -9,11 +9,25 @@ PORT="5000"
 
 LOG_DIR="logs"
 VERSION_FILE="deployment/version.env"
+HISTORY_FILE="$LOG_DIR/deployment_history.csv"
 
 mkdir -p "$LOG_DIR"
 
+if [ ! -f "$HISTORY_FILE" ]; then
+    echo "timestamp,version,status,rollback,reason" > "$HISTORY_FILE"
+fi
+
 log() {
     echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" | tee -a "$LOG_DIR/deployment.log"
+}
+
+record_history() {
+    local status="$1"
+    local rollback="$2"
+    local reason="$3"
+
+    echo "$(date '+%Y-%m-%d %H:%M:%S'),$VERSION,$status,$rollback,$reason" \
+        >> "$HISTORY_FILE"
 }
 
 log "Deployment started"
@@ -22,11 +36,13 @@ log "Target version: $VERSION"
 # Check that the Docker image exists
 if ! docker image inspect "$IMAGE" > /dev/null 2>&1; then
     log "ERROR: Docker image $IMAGE does not exist"
+    record_history "FAILED" "NO" "Docker image does not exist"
     exit 1
 fi
 
 # Read currently deployed version
 CURRENT_VERSION=""
+
 if [ -f "$VERSION_FILE" ]; then
     CURRENT_VERSION=$(grep '^CURRENT_VERSION=' "$VERSION_FILE" | cut -d'=' -f2)
 fi
@@ -52,9 +68,13 @@ sleep 5
 
 # Check whether the container is still running
 if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER}$"; then
+
     log "Container startup FAILED"
+
     docker logs "$CONTAINER" >> "$LOG_DIR/deployment.log" 2>&1 || true
     docker rm "$CONTAINER" > /dev/null 2>&1 || true
+
+    record_history "FAILED" "YES" "Container startup failed"
 
     # Restore previous version
     if [ -n "$CURRENT_VERSION" ] && \
@@ -75,6 +95,7 @@ if ! docker ps --format '{{.Names}}' | grep -q "^${CONTAINER}$"; then
             log "ERROR: Rollback health check failed"
             exit 1
         fi
+
     else
         log "ERROR: Previous stable version unavailable"
         exit 1
@@ -87,9 +108,14 @@ fi
 log "Running health check"
 
 if curl --fail --silent http://localhost:${PORT}/health > /dev/null; then
+
     log "Health check successful"
+
 else
+
     log "Health check FAILED"
+
+    record_history "FAILED" "YES" "Health check failed"
 
     # Remove failed deployment
     docker stop "$CONTAINER" > /dev/null 2>&1 || true
@@ -114,6 +140,7 @@ else
             log "ERROR: Rollback health check failed"
             exit 1
         fi
+
     else
         log "ERROR: Previous stable version unavailable"
         exit 1
@@ -128,6 +155,8 @@ CURRENT_VERSION=$VERSION
 PREVIOUS_VERSION=${CURRENT_VERSION}
 LATEST_VERSION=$VERSION
 EOF
+
+record_history "SUCCESS" "NO" "Deployment successful"
 
 log "Deployment successful"
 log "Current version: $VERSION"
