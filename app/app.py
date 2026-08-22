@@ -2,10 +2,26 @@ import os
 import logging
 from flask import Flask, jsonify
 from dotenv import load_dotenv
+from prometheus_client import Counter, Gauge, generate_latest, CONTENT_TYPE_LATEST
 
 load_dotenv()
 
 app = Flask(__name__)
+
+REQUEST_COUNT = Counter(
+    "autodeploy_http_requests_total",
+    "Total HTTP requests"
+)
+
+
+HEALTH_STATUS = Gauge(
+    "autodeploy_health_status",
+    "Application health status"
+)
+
+@app.before_request
+def count_request():
+    REQUEST_COUNT.inc()
 
 # Configure logging
 logging.basicConfig(
@@ -27,14 +43,19 @@ def home():
     })
 
 
+
 @app.route("/health")
 def health():
     app.logger.info("Health check requested")
+
+    HEALTH_STATUS.set(1)
+
     return jsonify({
         "status": "healthy",
         "application": APP_NAME,
         "version": APP_VERSION
     }), 200
+
 
 
 @app.route("/version")
@@ -44,6 +65,14 @@ def version():
         "application": APP_NAME,
         "version": APP_VERSION
     })
+
+
+
+@app.route("/metrics")
+def metrics():
+    return generate_latest(), 200, {
+        "Content-Type": CONTENT_TYPE_LATEST
+    }
 
 
 @app.errorhandler(404)
